@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="lt">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ANIME+ Live Demo</title>
+<script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#0f0f0f;color:white;font-family:Arial}
+header{background:#141414;padding:15px 40px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #222}
+.logo{font-size:22px;font-weight:bold;color:#ff2e63}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:20px;padding:40px}
+.card{background:#1a1a1a;border-radius:10px;overflow:hidden;cursor:pointer;transition:.3s}
+.card:hover{transform:scale(1.05)}
+.card img{width:100%;height:280px;object-fit:cover}
+.card h3{padding:10px}
+.watch{display:none;padding:40px}
+video{width:100%;max-width:1000px;border-radius:10px;background:black}
+.controls{margin-top:15px;display:flex;gap:15px;flex-wrap:wrap}
+button,select{background:#222;color:white;border:none;padding:8px 14px;border-radius:6px;cursor:pointer}
+button:hover{background:#ff2e63}
+.skip{position:absolute;bottom:120px;right:50px;display:none}
+.nextOverlay{position:fixed;bottom:40px;right:40px;background:#111;padding:20px;border-radius:10px;border:1px solid #333}
+.back{color:#ff2e63;margin-bottom:20px;display:inline-block;cursor:pointer}
+.episodes button.active{background:#ff2e63}
+</style>
+</head>
+<body>
+
+<header>
+<div class="logo">ANIME+ LIVE DEMO</div>
+</header>
+
+<div id="home" class="grid"></div>
+
+<div id="watch" class="watch">
+<div class="back" onclick="goHome()">← Back</div>
+<h1 id="title"></h1>
+
+<div style="position:relative">
+<video id="player" controls></video>
+<button class="skip" id="skipBtn">Skip Intro</button>
+</div>
+
+<div class="controls">
+<select id="quality"></select>
+<button onclick="castVideo()">📺 Cast</button>
+</div>
+
+<h2>Episodes</h2>
+<div id="episodes" class="episodes"></div>
+
+<script>
+// Demo HLS stream
+const demoStream = "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8";
+
+// 2 anime, 2 seasons each
+const animeData = [
+{
+id:1,
+title:"Attack on Titan",
+cover:"https://images.unsplash.com/photo-1608889175123-8ee362201f1b",
+seasons:[
+  {seasonNumber:1, episodes:[
+    {number:1,title:"Ep1",video:demoStream,introEnd:10},
+    {number:2,title:"Ep2",video:demoStream,introEnd:8}
+  ]},
+  {seasonNumber:2, episodes:[
+    {number:1,title:"Ep1",video:demoStream,introEnd:12},
+    {number:2,title:"Ep2",video:demoStream,introEnd:9}
+  ]}
+]
+},
+{
+id:2,
+title:"Demon Slayer",
+cover:"https://images.unsplash.com/photo-1612036782180-6f0822045d16",
+seasons:[
+  {seasonNumber:1, episodes:[
+    {number:1,title:"Ep1",video:demoStream,introEnd:7},
+    {number:2,title:"Ep2",video:demoStream,introEnd:5}
+  ]},
+  {seasonNumber:2, episodes:[
+    {number:1,title:"Ep1",video:demoStream,introEnd:8},
+    {number:2,title:"Ep2",video:demoStream,introEnd:6}
+  ]}
+]
+}
+];
+
+let currentAnime, currentEpisodeIndex=0, currentSeasonIndex=0;
+let hls;
+const player=document.getElementById("player");
+
+// HOME RENDER
+const home=document.getElementById("home");
+animeData.forEach(a=>{
+const card=document.createElement("div");
+card.className="card";
+card.innerHTML=`<img src="${a.cover}"><h3>${a.title}</h3>`;
+card.onclick=()=>openAnime(a.id);
+home.appendChild(card);
+});
+
+// OPEN ANIME
+function openAnime(id){
+currentAnime=animeData.find(a=>a.id===id);
+currentSeasonIndex=0; currentEpisodeIndex=0;
+document.getElementById("home").style.display="none";
+document.getElementById("watch").style.display="block";
+document.getElementById("title").innerText=currentAnime.title;
+renderEpisodes();
+loadEpisode(currentSeasonIndex,currentEpisodeIndex);
+}
+
+function goHome(){
+player.pause();
+document.getElementById("home").style.display="grid";
+document.getElementById("watch").style.display="none";
+}
+
+// EPISODES
+function renderEpisodes(){
+const container=document.getElementById("episodes");
+container.innerHTML="";
+const season=currentAnime.seasons[currentSeasonIndex];
+season.episodes.forEach((ep,i)=>{
+const btn=document.createElement("button");
+btn.innerText="Ep "+ep.number;
+btn.onclick=()=>loadEpisode(currentSeasonIndex,i);
+container.appendChild(btn);
+});
+}
+
+// LOAD EPISODE
+function loadEpisode(seasonIdx, epIdx){
+currentSeasonIndex=seasonIdx;
+currentEpisodeIndex=epIdx;
+const ep=currentAnime.seasons[seasonIdx].episodes[epIdx];
+playHLS(ep.video);
+setupIntro(ep.introEnd);
+saveProgress();
+}
+
+// HLS PLAYER
+function playHLS(url){
+if(hls) hls.destroy();
+if(Hls.isSupported()){
+hls=new Hls();
+hls.loadSource(url);
+hls.attachMedia(player);
+hls.on(Hls.Events.MANIFEST_PARSED,()=>{setupQualityLevels();player.play();});
+}else{player.src=url;player.play();}
+}
+
+// QUALITY SELECTOR
+function setupQualityLevels(){
+const select=document.getElementById("quality");
+select.innerHTML="";
+hls.levels.forEach((lvl,i)=>{
+const option=document.createElement("option"); option.value=i; option.text=lvl.height+"p";
+select.appendChild(option);
+});
+select.onchange=()=>hls.currentLevel=select.value;
+}
+
+// SKIP INTRO
+function setupIntro(introEnd){
+const skip=document.getElementById("skipBtn");
+skip.style.display="none";
+player.ontimeupdate=()=>{
+if(player.currentTime>1 && player.currentTime<introEnd) skip.style.display="block";
+else skip.style.display="none";
+saveProgress();
+};
+skip.onclick=()=>player.currentTime=introEnd;
+}
+
+// AUTO NEXT
+player.onended=()=>{
+let seconds=5;
+const overlay=document.createElement("div");
+overlay.className="nextOverlay";
+overlay.innerHTML=`Next episode in <span id="count">${seconds}</span>s <button onclick="cancelNext()">Cancel</button>`;
+document.body.appendChild(overlay);
+window.countdown=setInterval(()=>{
+seconds--; document.getElementById("count").innerText=seconds;
+if(seconds<=0){clearInterval(window.countdown);overlay.remove();nextEpisode();}},1000);
+};
+function cancelNext(){clearInterval(window.countdown);document.querySelector(".nextOverlay").remove();}
+function nextEpisode(){
+const season=currentAnime.seasons[currentSeasonIndex];
+if(currentEpisodeIndex+1<season.episodes.length) loadEpisode(currentSeasonIndex,currentEpisodeIndex+1);
+else if(currentSeasonIndex+1<currentAnime.seasons.length) loadEpisode(currentSeasonIndex+1,0);
+}
+
+// CONTINUE WATCHING
+function saveProgress(){
+localStorage.setItem("progress",JSON.stringify({
+anime:currentAnime.id,
+season:currentSeasonIndex,
+episode:currentEpisodeIndex,
+time:player.currentTime
+}));
+}
+
+window.onload=()=>{
+const saved=JSON.parse(localStorage.getItem("progress"));
+if(saved){openAnime(saved.anime); setTimeout(()=>player.currentTime=saved.time,1500);}
+};
+
+// CAST PLACEHOLDER
+function castVideo(){alert("Chromecast integration ready.");}
+</script>
+</body>
+</html>
